@@ -34,6 +34,8 @@ p{margin:0}.sub{color:var(--ink2);font-size:15px;max-width:70ch}a{color:inherit;
 details{margin-top:16px;font-size:14px}summary{cursor:pointer;color:var(--ink2)}.tw{overflow-x:auto}
 table{border-collapse:collapse;width:100%;margin-top:8px}th,td{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--grid);font-weight:400}th{color:var(--ink2)}td+td,th+th{text-align:right;font-variant-numeric:tabular-nums}
 #tip{position:fixed;z-index:9;pointer-events:none;background:var(--card);border:1px solid var(--axis);border-radius:10px;padding:8px 12px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.14);max-width:260px}#tip b{display:block;font-size:16px}#tip span{display:block;color:var(--ink2)}
+.heat{display:grid;grid-template-columns:minmax(140px,1.4fr) repeat(5,minmax(68px,1fr));gap:2px;min-width:500px;margin-top:12px;font-size:14px}.heat span{padding:8px 4px;color:var(--ink2);text-align:center;align-self:end}.heat .n{text-align:left;color:var(--ink);align-self:center;padding-left:0}
+.heat b{display:grid;place-items:center;min-height:40px;border-radius:4px;font-weight:600;outline-offset:1px}.heat b:hover,.heat b:focus-visible{outline:2px solid var(--ink)}
 .method{margin-top:16px}.method summary{font-size:16px;color:var(--ink)}.method li{margin:6px 0}.method ul{padding-left:20px;font-size:15px;max-width:80ch}
 footer{margin-top:28px;color:var(--ink2);font-size:14px;max-width:85ch}
 @media(max-width:760px){main{padding-top:24px}.grid,.two{grid-template-columns:minmax(0,1fr)}.card{padding:18px}.lead{grid-template-columns:minmax(0,1fr);gap:20px}.stats{gap:8px}.stats .card{padding:12px}.stats b{font-size:20px}.stats span{font-size:13px}}
@@ -57,15 +59,21 @@ footer{margin-top:28px;color:var(--ink2);font-size:14px;max-width:85ch}
  <p class="note" id="indiaNote"></p><div id="indiaTable"></div></section>
 <section class="card"><h2>Stop rates by the year trials began</h2><p class="sub">Recent years are left out because many of those trials are still running.</p><div class="chart" id="trend"></div></section>
 <section class="card"><h2>Stop rates by who runs the trial</h2><p class="sub">Share of finished trials that stopped early, with likely range</p><div class="chart" id="sponsor"></div></section>
-<section class="card wide"><h2 id="modelTitle"></h2><p class="sub" id="modelText"></p><div class="chart" id="model"></div></section>
+<section class="card wide"><h2 id="modelTitle"></h2><p class="sub" id="modelText"></p>
+ <div id="algos"><div class="two"><div><h3>How often it spots the trial that stopped</h3><p class="sub">Shown one stopped and one completed trial. The line spans five test rounds.</p><div class="chart" id="score"></div></div>
+ <div><h3>How good its warnings are</h3><p class="sub">Of the fifth of trials it rated riskiest, the share that really stopped.</p><div class="chart" id="warn"></div></div></div>
+ <h3 style="margin-top:28px">What each algorithm relied on</h3><p class="sub">Points its score drops when that fact is scrambled. Darker means it mattered more.</p><div class="tw" id="heat"></div>
+ <p class="note" id="algoNote"></p><div id="algoTable"></div></div></section>
 </div>
 
 <details class="card method"><summary>How this was made, and what to be careful about</summary><ul>
+<li>The registry search also lists a few expanded-access programmes. They give patients a drug outside a trial, so they are left out here.</li>
 <li>“Finished” means completed, terminated or withdrawn. “Stopped early” means terminated or withdrawn. Trials still running are not counted in any rate.</li>
 <li>Everything here shows what goes along with stopping. It does not show what causes it.</li>
 <li>Hollow dots mark groups with fewer than 30 finished trials. Their rates are unreliable.</li>
 <li>Reasons are sorted from sponsors' own words by keyword rules, so some will be in the wrong group.</li>
 <li>The India comparison leaves out withdrawn trials, because the registry often removes their site list. Many Indian trials are registered only in CTRI, India's own registry, and are missing here.</li>
+<li>“How often it spots the trial that stopped” is the AUC score. 50% is a coin flip and 100% is perfect.</li>
 <li>Trials covering both Crohn's disease and ulcerative colitis are counted under each.</li>
 __QA__</ul></details>
 <footer>__NOTICE__ Prototype: not for clinical or regulatory decisions.</footer>
@@ -110,13 +118,13 @@ function table(box, head, rows) {
 const rateLines = r => [pct(r.rate) + ' stopped early', r.group, r.stopped + ' of ' + num(r.n) + ' finished trials', 'Likely range ' + pct(r.lo) + ' to ' + pct(r.hi)];
 const rateTable = (box, rows) => table(box, ['Group', 'Finished', 'Stopped', 'Rate', 'Likely range'], rows.map(r => [r.group, num(r.n), num(r.stopped), pct(r.rate), r.n ? pct(r.lo) + '–' + pct(r.hi) : '–']));
 
-/* Dots with range lines. rows: {group,n,rate,lo,hi,small,color?,name?} */
-function dots(box, rows, avg) {
+/* Dots with range lines. rows: {group,n,rate,lo,hi,small,color?,name?,sub?,lines?} */
+function dots(box, rows, avg, { min = 0, max = Math.ceil(Math.max(...rows.map(r => r.hi || 0), .1) * 10) / 10, avgName = 'Average' } = {}) {
   const H = 40, top = avg == null ? 4 : 24, [svg, w] = canvas(box, top + rows.length * H + 24);
-  const L = 136, R = 44, max = Math.ceil(Math.max(...rows.map(r => r.hi || 0), .1) * 10) / 10, x = v => L + v / max * (w - L - R), bottom = top + rows.length * H;
-  const step = max > .5 ? .25 : .1;
-  for (let t = 0; t <= max + 1e-9; t += step) {
-    s(svg, 'line', { x1: x(t), x2: x(t), y1: top, y2: bottom, stroke: t ? 'var(--grid)' : 'var(--axis)' });
+  const L = 136, R = 44, x = v => L + (v - min) / (max - min) * (w - L - R), bottom = top + rows.length * H;
+  const step = [.1, .25, .5].find(v => v / (max - min) * (w - L - R) >= 40) || .5;
+  for (let t = min; t <= max + 1e-9; t += step) {
+    s(svg, 'line', { x1: x(t), x2: x(t), y1: top, y2: bottom, stroke: t > min ? 'var(--grid)' : 'var(--axis)' });
     s(svg, 'text', { x: x(t), y: bottom + 18, 'text-anchor': 'middle', class: 't2' }, pct(t));
   }
   rows.forEach((r, i) => {
@@ -128,12 +136,12 @@ function dots(box, rows, avg) {
       s(g, 'line', { x1: x(r.lo), x2: x(r.hi), y1: m, y2: m, stroke: c, 'stroke-width': 2, 'stroke-linecap': 'round', opacity: .5 });
       s(g, 'circle', { cx: x(r.rate), cy: m, r: 6, fill: r.small ? 'var(--card)' : c, stroke: r.small ? c : 'var(--card)', 'stroke-width': 2 });
       s(g, 'text', { x: w, y: m + 4, 'text-anchor': 'end', class: 'val' }, pct(r.rate));
-      hover(g, rateLines(r));
+      hover(g, r.lines || rateLines(r));
     } else s(g, 'text', { x: L + 8, y: m + 4, class: 't2' }, 'No trials');
   });
   if (avg != null) {
     s(svg, 'line', { x1: x(avg), x2: x(avg), y1: top, y2: bottom, stroke: 'var(--ink2)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'pointer-events': 'none' });
-    s(svg, 'text', { x: x(avg), y: 14, 'text-anchor': 'middle', class: 't2' }, 'Average ' + pct(avg));
+    s(svg, 'text', { x: x(avg), y: 14, 'text-anchor': avg > min ? 'middle' : 'start', class: 't2' }, avgName + ' ' + pct(avg));
   }
 }
 function profile(box, rows) {
@@ -170,12 +178,14 @@ function trend(box, rows) {
   svg.addEventListener('focus', () => key(at)); svg.addEventListener('pointerleave', reset); svg.addEventListener('blur', reset);
   svg.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); key(Math.max(0, Math.min(rows.length - 1, at + d))); } });
 }
-function modelChart(box, m) {
-  const score = Math.max(...Object.values(m.cv_auc)), [svg, w] = canvas(box, 66), x = v => 8 + (v - .5) / .5 * (w - 16);
-  s(svg, 'rect', { x: 8, y: 24, width: w - 16, height: 12, rx: 4, fill: 'var(--wash)' });
-  s(svg, 'rect', { x: 8, y: 24, width: Math.max(x(score) - 8, 2), height: 12, rx: 4, fill: 'var(--s1)' });
-  s(svg, 'text', { x: x(score), y: 15, 'text-anchor': score < .56 ? 'start' : 'middle', class: 'val' }, pct(score));
-  s(svg, 'text', { x: 8, y: 56, class: 't2' }, '50% guessing'); s(svg, 'text', { x: w - 8, y: 56, 'text-anchor': 'end', class: 't2' }, '100% perfect');
+/* Rows are algorithms, columns are facts; one hue, light to dark. The numbers are printed, so it doubles as its own table. */
+function heat(box, algos) {
+  const facts = Object.keys(algos[0].importance), pts = v => Math.max(0, Math.round(v * 100)), most = Math.max(...algos.flatMap(a => Object.values(a.importance)), .01);
+  const grid = el('div', { class: 'heat' }, el('span', { class: 'n' }), ...facts.map(f => el('span', {}, f)));
+  algos.forEach(a => { grid.append(el('span', { class: 'n' }, a.name)); facts.forEach(f => {
+    const share = Math.max(0, a.importance[f]) / most * 100, cell = el('b', { style: 'background:color-mix(in srgb,var(--s1) ' + share + '%,var(--wash));color:' + (share > 55 ? '#fff' : 'var(--ink)') }, String(pts(a.importance[f])));
+    hover(cell, [pts(a.importance[f]) + ' points', a.name + ' relied on ' + f.toLowerCase(), 'Its score of ' + pct(a.auc) + ' drops this much without it']); grid.append(cell); }); });
+  box.append(grid);
 }
 const REASON = { 'Recruitment / enrollment': 'Could not recruit enough patients', 'Funding / business': 'Funding or business decision', 'Efficacy / futility': 'Treatment was not working well enough', 'Safety': 'Safety problem', 'COVID-19': 'COVID-19', 'Staff, sites or supply': 'Staff, site or supply problem', 'Other / unclear': 'Other or unclear', 'No reason given': 'No reason given' };
 const VAGUE = ['Other / unclear', 'No reason given'];
@@ -184,7 +194,7 @@ const COLOR = { India: 'var(--s1)', 'Rest of world': 'var(--s2)' };
 
 function draw(name) {
   const d = DATA[name], o = d.overall, st = d.status, stopped = Math.round(o.rate * 100), label = name === 'All IBD' ? 'IBD' : name.toLowerCase().replace('crohn', 'Crohn');
-  ['reasons', 'phase', 'india', 'profile', 'indiaTable', 'trend', 'sponsor', 'model', 'waffle', 'outcomes', 'stats', 'hero'].forEach(id => $(id).replaceChildren());
+  ['reasons', 'phase', 'india', 'profile', 'indiaTable', 'trend', 'sponsor', 'score', 'warn', 'heat', 'algoTable', 'waffle', 'outcomes', 'stats', 'hero'].forEach(id => $(id).replaceChildren());
   hideTip();
   $('hero').append(String(stopped), el('small', {}, ' in 100'));
   $('heroText').textContent = 'finished ' + label + ' trials stopped early';
@@ -214,13 +224,17 @@ function draw(name) {
 
   trend($('trend'), d.trend); if (d.trend.length) rateTable($('trend'), d.trend);
 
-  const m = d.model;
-  if (m.cv_auc) {
-    const score = Math.max(...Object.values(m.cv_auc));
-    $('modelTitle').textContent = score < .6 ? 'Stopping is close to unpredictable from a trial’s design' : score < .7 ? 'A trial’s design only weakly predicts whether it stops' : 'A trial’s design partly predicts whether it stops';
-    $('modelText').textContent = 'Shown one trial that stopped and one that finished, our best model picks the right one ' + pct(score) + ' of the time.' + (m.importance.length ? ' It relies most on ' + m.importance[0][0].toLowerCase() + '.' : '');
-    modelChart($('model'), m);
-  } else { $('modelTitle').textContent = 'Can stopping be predicted?'; $('modelText').textContent = 'Too few stopped trials here to test this.'; }
+  const algos = d.model.algorithms; $('algos').hidden = !algos.length;
+  if (!algos.length) { $('modelTitle').textContent = 'Can an algorithm predict which trials stop?'; $('modelText').textContent = 'Too few stopped trials here to test this.'; return; }
+  const best = algos[0], worst = algos.at(-1), alike = best.auc - worst.auc < .05;
+  $('modelTitle').textContent = 'We asked ' + algos.length + ' algorithms to predict which trials stop' + (alike ? '. They did about the same' : '. ' + best.name + ' did best');
+  $('modelText').textContent = 'Each one learned from the same facts known when a trial is registered, then judged trials it had never seen.';
+  dots($('score'), algos.map(a => ({ group: a.name, sub: pct(a.lo) + ' to ' + pct(a.hi), n: 1, rate: a.auc, lo: a.lo, hi: a.hi, lines: [pct(a.auc) + ' right', a.name, 'It ' + a.how, 'Test rounds ranged ' + pct(a.lo) + ' to ' + pct(a.hi)] })), .5, { min: .5, max: 1, avgName: 'Guessing' });
+  dots($('warn'), algos.map(a => ({ group: a.name, sub: (a.top_hit / o.rate).toFixed(1) + '× the average', n: 1, rate: a.top_hit, lo: Math.min(o.rate, a.top_hit), hi: Math.max(o.rate, a.top_hit), lines: [pct(a.top_hit) + ' really stopped', a.name, 'Among the fifth it rated riskiest', 'All finished trials: ' + pct(o.rate)] })), o.rate);
+  heat($('heat'), algos);
+  const top = algos.map(a => Object.entries(a.importance).sort((p, q) => q[1] - p[1])[0][0]), agree = top.every(f => f === top[0]);
+  $('algoNote').textContent = (agree ? 'All ' + algos.length + ' leaned mostly on ' + top[0].toLowerCase() + '. ' : 'They leaned on different facts, so no single one stands out. ') + (alike ? 'When very different methods agree this closely, the limit is the data rather than the algorithm: ' : '') + (best.auc < .7 ? 'these few facts can only hint at which trials will stop.' : 'these facts say a fair amount about which trials will stop.');
+  table($('algoTable'), ['Algorithm', 'How it works', 'Right', 'Test rounds', 'Warnings correct'], algos.map(a => [a.name, 'It ' + a.how, pct(a.auc), pct(a.lo) + '–' + pct(a.hi), pct(a.top_hit)]));
 }
 let current = Object.keys(DATA)[0];
 Object.keys(DATA).forEach(k => { const i = el('input', { type: 'radio', name: 'd' }); i.checked = k === current; i.addEventListener('change', () => { current = k; draw(k); }); $('filter').append(el('label', {}, i, el('span', {}, k))); });

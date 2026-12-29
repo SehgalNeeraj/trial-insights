@@ -1,13 +1,20 @@
 """Statistics for the dashboard. Pure functions over the cleaned trials table."""
 import math
+import numpy as np
 import pandas as pd
 from scipy.stats import fisher_exact
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.base import clone
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
+from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import StratifiedKFold
+from sklearn.naive_bayes import BernoulliNB
+from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.tree import DecisionTreeClassifier
 
 CLOSED = ["COMPLETED", "TERMINATED", "WITHDRAWN"]  # trials with a final outcome
 MIN_N = 30  # below this, a rate is shown but flagged as unreliable
@@ -74,30 +81,42 @@ def india_vs_world(df):
 FEATURES = ["phase", "sponsor_type", "condition_group", "randomised", "masked"]
 LABELS = {"phase": "Phase", "sponsor_type": "Sponsor type", "condition_group": "Disease", "randomised": "Randomised", "masked": "Blinded"}
 
+CATEGORICAL = ["phase", "sponsor_type", "condition_group"]
+ALGORITHMS = {  # name: (how it works in plain words, model)
+    "Logistic regression": ("adds up a weight for each fact", LogisticRegression(max_iter=2000)),
+    "Decision tree": ("asks a chain of yes/no questions", DecisionTreeClassifier(max_depth=5, min_samples_leaf=20, random_state=0)),
+    "Random forest": ("lets 200 varied trees vote", RandomForestClassifier(200, min_samples_leaf=5, random_state=0, n_jobs=-1)),
+    "Gradient boosting": ("builds trees that correct each other", GradientBoostingClassifier(n_estimators=100, max_depth=2, random_state=0)),
+    "Nearest neighbours": ("looks up the 50 most similar trials", KNeighborsClassifier(50)),
+    "Naive Bayes": ("combines the odds from each fact", BernoulliNB()),
+}
+TOP_SHARE = 0.20  # "riskiest fifth"
+
+def run_algorithm(name, X, y):
+    """Score one algorithm on five test rounds; every trial is judged by a model that never saw it."""
+    how, model = ALGORITHMS[name]
+    pipe = make_pipeline(ColumnTransformer([("cat", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL)], remainder="passthrough", sparse_threshold=0), model)
+    risk, scores, drops = np.zeros(len(y)), [], []
+    for train, test in StratifiedKFold(5, shuffle=True, random_state=0).split(X, y):
+        m = clone(pipe).fit(X.iloc[train], y[train])
+        risk[test] = m.predict_proba(X.iloc[test])[:, 1]
+        scores.append(roc_auc_score(y[test], risk[test]))
+        drops.append(permutation_importance(m, X.iloc[test], y[test], scoring="roc_auc", n_repeats=5, random_state=0).importances_mean)
+    # Many trials share the same facts and so the same risk; break ties at random, not by registry order
+    order = np.lexsort((np.random.default_rng(0).random(len(y)), -risk))
+    return dict(name=name, how=how, auc=float(np.mean(scores)), lo=float(min(scores)), hi=float(max(scores)),
+                top_hit=float(y[order[:round(len(y) * TOP_SHARE)]].mean()),
+                importance={LABELS[f]: float(v) for f, v in zip(X.columns, np.mean(drops, axis=0))})
+
 def model_report(df):
-    """Compare two models on predicting early stops; only claim a pattern if it beats chance by a clear margin."""
-    c = closed(df).copy()
+    """Compare algorithms on predicting early stops; only claim a pattern if the best beats chance by a clear margin."""
+    c = closed(df)
     if c.stopped.sum() < MIN_STOPPED_FOR_MODEL:
-        return dict(verdict="insufficient data", has_signal=False, n=len(c), stopped=int(c.stopped.sum()))
-    X = pd.get_dummies(c[FEATURES].astype({"randomised": int, "masked": int}), dtype=float)
-    y = c.stopped.astype(int).values
-    cv = StratifiedKFold(5, shuffle=True, random_state=0)
-    models = {"Logistic regression": make_pipeline(StandardScaler(), LogisticRegression(max_iter=2000)),
-              "Random forest": RandomForestClassifier(300, min_samples_leaf=5, random_state=0, n_jobs=-1)}
-    auc = {name: float(cross_val_score(m, X, y, cv=cv, scoring="roc_auc").mean()) for name, m in models.items()}
-    best = max(auc, key=auc.get); signal = auc[best] >= SIGNAL_AUC
-    report = dict(verdict="pattern found" if signal else "no reliable pattern", has_signal=signal, n=len(c),
-                  stopped=int(y.sum()), cv_auc=auc, best=best, importance=[])
-    if signal:
-        Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.25, stratify=y, random_state=0)
-        m = models[best].fit(Xtr, ytr)
-        imp = permutation_importance(m, Xte, yte, scoring="roc_auc", n_repeats=10, random_state=0)
-        scores = {}
-        for col, v in zip(X.columns, imp.importances_mean):  # fold dummy columns back to their feature
-            feat = next(f for f in FEATURES if col == f or col.startswith(f + "_"))
-            scores[feat] = scores.get(feat, 0) + max(v, 0)
-        report["importance"] = sorted(((LABELS[k], float(v)) for k, v in scores.items()), key=lambda x: -x[1])
-    return report
+        return dict(verdict="insufficient data", has_signal=False, algorithms=[])
+    X, y = c[FEATURES].astype({"randomised": int, "masked": int}), c.stopped.astype(int).to_numpy()
+    algorithms = sorted((run_algorithm(name, X, y) for name in ALGORITHMS), key=lambda r: -r["auc"])
+    signal = algorithms[0]["auc"] >= SIGNAL_AUC
+    return dict(verdict="pattern found" if signal else "no reliable pattern", has_signal=signal, algorithms=algorithms)
 
 def summary(df):
     """Everything the dashboard shows for one slice of trials."""

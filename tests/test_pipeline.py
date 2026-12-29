@@ -74,6 +74,21 @@ class AnalyseTests(unittest.TestCase):
         df = frame(0, 40); df["stopped"] = False
         self.assertEqual(analyse.model_report(df)["verdict"], "insufficient data")
 
+class AlgorithmTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        rng = np.random.default_rng(3); df = frame(0, 400).iloc[:400].copy(); df["phase"] = rng.choice(["Phase 1", "Phase 2"], 400)
+        df["stopped"] = rng.random(400) < np.where(df.phase == "Phase 2", .6, .1)  # only phase carries a signal
+        cls.report = analyse.model_report(df)
+    def test_every_algorithm_reports_score_spread_and_warning_quality(self):
+        algos = self.report["algorithms"]; self.assertEqual(len(algos), 6)
+        for a in algos:
+            self.assertLessEqual(a["lo"], a["auc"]); self.assertLessEqual(a["auc"], a["hi"]); self.assertTrue(0 <= a["top_hit"] <= 1)
+        self.assertEqual([a["auc"] for a in algos], sorted((a["auc"] for a in algos), reverse=True))
+    def test_every_algorithm_finds_the_one_fact_that_matters(self):
+        for a in self.report["algorithms"]:
+            self.assertEqual(max(a["importance"], key=a["importance"].get), "Phase", a["name"])
+
 class LeakageTests(unittest.TestCase):
     def test_enrollment_alone_cannot_fake_a_pattern(self):
         # Registry enrollment is recorded AFTER the outcome (withdrawn = 0), so it must never feed the model.
@@ -109,6 +124,8 @@ class AttributionTests(unittest.TestCase):
     def test_reader_can_trace_numbers_to_the_original_dataset(self):
         h = dashboard.source_line(self.SRC)
         self.assertIn('href="https://clinicaltrials.gov"', h); self.assertIn("clinicaltrials.gov/search?cond=", h)
+        self.assertIn("&amp;viewType=Table", h)  # opens on the list of trials; the default view leads with a filter form
+        self.assertIn("trials.csv", h)
         self.assertIn("Courtesy of the U.S. National Library of Medicine", h); self.assertIn("2026-12-28", h)
     def test_page_says_it_is_not_endorsed_and_may_be_out_of_date(self):
         h = dashboard.source_notice()

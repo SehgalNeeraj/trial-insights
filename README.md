@@ -14,7 +14,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 |---|---|---|
 | fetch | pipeline/fetch.py | Pull records from the ClinicalTrials.gov v2 API |
 | clean | pipeline/clean.py | Flatten, standardise, and build `data/clean/id_map.csv` (NCT ID <-> CTRI / EU / sponsor reference numbers) |
-| analyse | pipeline/analyse.py | Stop rates with 95% intervals, trend, India vs world (all and like for like), model comparison |
+| analyse | pipeline/analyse.py | Stop rates with 95% intervals, trend, India vs world (all and like for like), six algorithms compared |
 | dashboard | pipeline/dashboard.py + template.html | One self-contained, interactive HTML page in `docs/` |
 
 ## Data and licences

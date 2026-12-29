@@ -10,9 +10,10 @@ SAFE_LT = chr(92) + "u003c"  # JSON escape for '<', so registry text can never c
 
 def source_line(src):
     """Where the data came from, with links to the original dataset and the exact search."""
-    search = "https://clinicaltrials.gov/search?cond=" + quote(COND)
+    search = "https://clinicaltrials.gov/search?cond=" + quote(COND) + "&viewType=Table"
     snap = (src.get("data_timestamp") or src.get("fetched_on") or "unknown")[:10]
-    return (f'Source: <a href="https://clinicaltrials.gov">ClinicalTrials.gov</a> (<a href="{search}">view this exact search</a>), '
+    return (f'Source: <a href="https://clinicaltrials.gov">ClinicalTrials.gov</a> (<a href="{e(search)}">see these trials there</a>, or '
+            '<a href="https://github.com/SehgalNeeraj/trial-insights/raw/main/data/clean/trials.csv">download our cleaned data</a>), '
             f'data as of {e(snap)}. Courtesy of the U.S. National Library of Medicine.')
 
 def source_notice():
