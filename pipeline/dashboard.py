@@ -15,6 +15,22 @@ th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}th{col
 @media(prefers-color-scheme:dark){:root{--bg:#14171f;--ink:#e8e9ee;--mut:#9aa3b5;--card:#1c212c;--line:#2d3444;--a:#6db3e0;--b:#f08a72}.note{background:#2b2515}.note.good{background:#17261a}}
 """
 
+from urllib.parse import quote
+from fetch import COND
+
+def source_line(src):
+    """Where the data came from, with links to the original dataset and the exact search."""
+    search = "https://clinicaltrials.gov/search?cond=" + quote(COND)
+    snap = (src.get("data_timestamp") or src.get("fetched_on") or "unknown")[:10]
+    return (f'Source: <a href="https://clinicaltrials.gov">ClinicalTrials.gov</a> (<a href="{search}">view this exact search</a>), '
+            f'data as of {e(snap)}. Courtesy of the U.S. National Library of Medicine.')
+
+def source_notice():
+    return ("This site is independent and not endorsed by the U.S. National Library of Medicine or the NIH. The data may not be the most "
+            "up to date or accurate version; check ClinicalTrials.gov for the current record. Some records may carry third-party copyright. "
+            'See the <a href="https://clinicaltrials.gov/about-site/terms-conditions">ClinicalTrials.gov terms and conditions</a>. '
+            'Our code is MIT-licensed; the data is not covered by that licence.')
+
 def pct(x, d=0): return "–" if x is None else f"{x*100:.{d}f}%"
 
 def bars(table, title):
@@ -59,7 +75,7 @@ def india_table(c):
         out += f"<tr><td>{label}</td>" + "".join(f"<td class='n'>{x}</td>" for x in cells) + "</tr>"
     return out + "</table>"
 
-def render(df, qa, idmap, R):
+def render(df, qa, idmap, R, src):
     closed_n = int(df.status.isin(["COMPLETED", "TERMINATED", "WITHDRAWN"]).sum()); stopped = int(df.stopped.sum())
     ind = R["india"]; m = R["model"]
     india_note = ("<div class='note'><b>Small sample.</b> India has fewer than 30 trials with a final outcome here, so its numbers carry wide uncertainty "
@@ -80,7 +96,7 @@ def render(df, qa, idmap, R):
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IBD clinical trials — why they stop, and how India compares</title><style>{CSS}</style></head><body><main>
 <h1>IBD clinical trials: why they stop, and how India compares</h1>
-<p class="sub">Source: ClinicalTrials.gov — Crohn's disease, ulcerative colitis and IBD. Prototype built by an automatic pipeline.</p>
+<p class="sub">{source_line(src)} Covers Crohn's disease, ulcerative colitis and IBD. Prototype built by an automatic pipeline.</p>
 <div class="cards">{card(f"{len(df):,}", "trials analysed")}{card(f"{closed_n:,}", "have a final outcome")}{card(pct(stopped/closed_n), "of those stopped early")}
 {card(f"{ind['regions'].get('India', {}).get('trials', 0):,}", "have an Indian site")}</div>
 <h2>How often trials stop early</h2><p class="sub">Share of finished trials that were terminated or withdrawn. Whiskers are 95% intervals; hatched bars have fewer than 30 trials.</p>
@@ -97,5 +113,5 @@ def render(df, qa, idmap, R):
 <h2>Reference numbers across registries</h2><p class="sub">Each trial's other IDs are kept in <code>data/clean/id_map.csv</code> so records can be matched across registries.</p>
 <div class="panel"><table><tr><th>Registry</th><th class="n">Reference numbers</th></tr>{"".join(f"<tr><td>{e(k)}</td><td class='n'>{v:,}</td></tr>" for k, v in reg.items())}</table>
 <p class="mut" style="margin:8px 0 0">{qa['trials_with_ctri_id']} trials carry a CTRI (India) number.</p></div>
-<footer>Data quality: {qa['missing_start_year']} trials lack a start year, {qa['missing_enrollment']} lack a planned size, {qa['no_country_listed']} list no country. Prototype — not for clinical or regulatory decisions.</footer>
+<footer>{source_notice()}<br><br>Data quality: {qa['missing_start_year']} trials lack a start year, {qa['missing_enrollment']} lack a planned size, {qa['no_country_listed']} list no country. Prototype — not for clinical or regulatory decisions.</footer>
 </main></body></html>"""

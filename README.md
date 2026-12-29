@@ -17,6 +17,11 @@ python3 -m venv .venv && .venv/bin/pip install pandas scikit-learn scipy
 | analyse | pipeline/analyse.py | Stop rates with 95% intervals, India vs world, model comparison |
 | dashboard | pipeline/dashboard.py | One self-contained HTML page in `docs/` |
 
+## Data and licences
+
+- **Code:** MIT (see `LICENSE`).
+- **Data:** from [ClinicalTrials.gov](https://clinicaltrials.gov), a service of the U.S. National Library of Medicine. It is *not* covered by the MIT licence and stays subject to the [ClinicalTrials.gov terms](https://clinicaltrials.gov/about-site/terms-conditions). Courtesy of the U.S. National Library of Medicine. Some records may carry third-party copyright. This project is independent and not endorsed by NLM or NIH, and its data may not be current: `data/clean/source.json` records when and from which API version it was fetched.
+
 Design choices worth knowing:
 - Planned enrollment is **not** a model feature: the registry records it after the outcome (withdrawn = 0), which leaks the answer.
 - Groups under 30 trials are flagged; the model only reports a pattern if it clearly beats chance, and always says association, not cause.

@@ -2,7 +2,7 @@ import sys, unittest
 from pathlib import Path
 import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
-import clean, analyse, run
+import clean, analyse, run, dashboard
 
 def frame(n_india_closed=10, n_world_closed=100):
     rows = []
@@ -72,6 +72,16 @@ class LeakageTests(unittest.TestCase):
     def test_registry_phase_codes_become_readable_labels(self):
         self.assertEqual(clean.phase_label(["NA"]), "Not applicable"); self.assertEqual(clean.phase_label(["PHASE2", "PHASE3"]), "Phase 2/Phase 3")
         self.assertEqual(clean.phase_label(["EARLY_PHASE1"]), "Early Phase 1"); self.assertEqual(clean.phase_label([]), "Not stated")
+
+class AttributionTests(unittest.TestCase):
+    SRC = {"fetched_on": "2026-12-29", "data_timestamp": "2026-12-28T10:00:05", "api_version": "2.0.5"}
+    def test_reader_can_trace_numbers_to_the_original_dataset(self):
+        h = dashboard.source_line(self.SRC)
+        self.assertIn('href="https://clinicaltrials.gov"', h); self.assertIn("clinicaltrials.gov/search?cond=", h)
+        self.assertIn("Courtesy of the U.S. National Library of Medicine", h); self.assertIn("2026-12-28", h)
+    def test_page_says_it_is_not_endorsed_and_may_be_out_of_date(self):
+        h = dashboard.source_notice()
+        self.assertIn("not endorsed", h.lower()); self.assertIn("up to date", h.lower()); self.assertIn("terms", h.lower())
 
 class RunTests(unittest.TestCase):
     def test_a_near_empty_fetch_never_overwrites_the_dashboard(self):

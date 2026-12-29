@@ -1,5 +1,5 @@
 """One command: fetch -> clean -> analyse -> docs/index.html.   python pipeline/run.py [--offline]"""
-import sys
+import json, sys
 from pathlib import Path
 import pandas as pd
 import fetch, clean, analyse, dashboard
@@ -20,8 +20,9 @@ def main(offline=False):
         by_phase=analyse.stop_rate_by(df, "phase"), by_sponsor=analyse.stop_rate_by(df, "sponsor_type"),
         by_disease=analyse.stop_rate_by(df, "condition_group"), reasons=analyse.stop_reasons(df),
         india=analyse.india_vs_world(df), model=analyse.model_report(df))
+    src = json.loads((ROOT / "data/clean/source.json").read_text())
     out = ROOT / "docs/index.html"; out.parent.mkdir(exist_ok=True)
-    out.write_text(dashboard.render(df, qa, idmap, results))
+    out.write_text(dashboard.render(df, qa, idmap, results, src))
     print("wrote", out)
 
 if __name__ == "__main__":
