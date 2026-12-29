@@ -14,8 +14,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 |---|---|---|
 | fetch | pipeline/fetch.py | Pull records from the ClinicalTrials.gov v2 API |
 | clean | pipeline/clean.py | Flatten, standardise, and build `data/clean/id_map.csv` (NCT ID <-> CTRI / EU / sponsor reference numbers) |
-| analyse | pipeline/analyse.py | Stop rates with 95% intervals, India vs world, model comparison |
-| dashboard | pipeline/dashboard.py | One self-contained HTML page in `docs/` |
+| analyse | pipeline/analyse.py | Stop rates with 95% intervals, trend, India vs world (all and like for like), model comparison |
+| dashboard | pipeline/dashboard.py + template.html | One self-contained, interactive HTML page in `docs/` |
 
 ## Data and licences
 
@@ -26,8 +26,10 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 `.github/workflows/refresh.yml` re-fetches the data every Monday (03:00 UTC), runs the tests, rebuilds the dashboard and commits the result; GitHub Pages then republishes it. It can also be run by hand from the repo's Actions tab. If the tests or the fetch fail, nothing is committed and the live page stays as it was.
 
-Design choices worth knowing:
-- Planned enrollment is **not** a model feature: the registry records it after the outcome (withdrawn = 0), which leaks the answer.
-- Groups under 30 trials are flagged; the model only reports a pattern if it clearly beats chance, and always says association, not cause.
-- A near-empty fetch aborts the run and leaves the last dashboard untouched.
-- Known gap: many Indian trials are only in CTRI (ctri.nic.in), which has no API. `id_map.csv` is the hook for adding it.
+## Design choices worth knowing
+
+- The model only sees facts fixed at registration. Enrollment, countries, Indian site and start year are left out because the registry's values reveal the outcome (e.g. withdrawn trials lose their site list).
+- India is compared twice: all trials, and like for like (industry, Phase 2-3, five or more countries). Withdrawn trials are excluded there because their country is often unknown.
+- Groups under 30 trials are flagged, and headings only make a claim when the numbers support it.
+- Partial or near-empty fetches abort the run before any file is written, apart from the raw download.
+- Known gap: many Indian trials are only in CTRI (ctri.nic.in). `id_map.csv` is the hook for adding it.

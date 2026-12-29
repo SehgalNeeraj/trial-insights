@@ -18,32 +18,39 @@ def year(s):
 
 def condition_group(conds):
     t = " ".join(conds).lower()
-    cd, uc = bool(re.search(r"crohn", t)), bool(re.search(r"ulcerative|colitis", t))
+    cd, uc = bool(re.search(r"crohn", t)), bool(re.search(r"ulcerative|\buc\b|proctitis", t))
     if cd and uc: return "Both CD & UC / IBD"
     if cd: return "Crohn's"
     if uc: return "Ulcerative colitis"
     return "IBD (general)"
 
-# Free-text stop reasons -> a few standard categories
+# Free-text stop reasons -> a few standard categories. First match wins, so specific causes come first.
 REASONS = [
-    ("Recruitment / enrollment", r"recruit|enrol|accrual|low (patient|subject)|participants|feasib"),
-    ("Funding / business", r"fund|sponsor|business|strategic|commercial|financ|portfolio|priorit|company|budget"),
-    ("Efficacy / futility", r"efficacy|futil|lack of|no benefit|interim analysis|endpoint"),
-    ("Safety", r"safety|adverse|toxic|tolerab"),
-    ("COVID-19", r"covid|pandemic|sars"),
-    ("Logistics / drug supply", r"supply|logistic|drug availab|manufactur|site|staff|investigator|pi left|moved"),
+    ("Recruitment / enrollment", r"(enrol\w*|recruit\w*) futil"),
+    ("Safety", r"safety (concern|issue|reason|signal|finding|margin|problem)|adverse|toxic|tolerab"),
+    ("Efficacy / futility", r"efficacy|futil|(lack|absence) of (\w+ )?(benefit|effect|response)|no (\w+ )?(benefit|effect)\b|ineffective|primary endpoint"),
+    ("COVID-19", r"covid|pandemic|sars-cov"),
+    ("Recruitment / enrollment", r"recruit|enrol|accru|inclusion|feasib|(lack|low number|insufficient number|shortage) of[^.;]{0,40}(patient|subject|participant)|(no|few|insufficient) (eligible )?(patient|subject|participant)"),
+    ("Funding / business", r"fund|financ|budget|sponsor|business|strateg|commercial|portfolio|priorit|company|bankrupt"),
+    ("Staff, sites or supply", r"supply|logistic|drug availab|manufactur|\bsites?\b|staff|investigator|\bpi\b|left (the )?institution|resident"),
 ]
+# "Not due to safety concerns", "no safety issues", "reasons other than safety": the cause is being denied, so ignore it.
+TOPIC = r"(safety|efficacy)( (concerns?|issues?|reasons?|problems?|signals?))?"
+DENIED = re.compile(rf"(\bnon-?|\bno (\w+ ){{0,3}}?|\bnot (due|related|because|based|linked|for)[^.;,]{{0,40}}?|\bunrelated to (any )?|\bother than (for )?){TOPIC}( (and/or|or|and|nor) {TOPIC})?")
+
 def stop_reason(text):
     if not isinstance(text, str) or not text.strip(): return None
-    t = text.lower()
+    t = DENIED.sub(" ", text.lower())
     for name, pat in REASONS:
         if re.search(pat, t): return name
     return "Other / unclear"
 
-def phase_label(phases):
-    """Readable phase label. The registry's 'NA' must not look like a missing value to pandas."""
-    if not phases: return "Not stated"
-    return "/".join("Not applicable" if p == "NA" else p.replace("EARLY_PHASE", "Early Phase ").replace("PHASE", "Phase ") for p in phases)
+def phase_label(phases, study_type):
+    """Readable phase. Observational studies have no phase by design; 'NA' means a trial of a device, diet, procedure, etc."""
+    if study_type == "OBSERVATIONAL": return "Observational"
+    if not phases or phases == ["NA"]: return "No drug phase"
+    if phases == ["EARLY_PHASE1"]: return "Early Phase 1"
+    return "Phase " + "/".join(p.replace("PHASE", "") for p in phases)
 
 def is_stopped(status):
     """Stopped early = terminated or withdrawn. Suspended trials may resume, so they don't count."""
@@ -77,11 +84,13 @@ def build_id_map(raw):
                         "registry": registry_of(sec.get("id", ""), sec.get("domain"), sec.get("type"))})
     return pd.DataFrame(out).drop_duplicates()
 
-def clean():
+def build(raw):
+    """Raw API records -> (trials table, reference-number map, data-quality counts). Writes nothing."""
     rows = []
-    raw = json.load(open(RAW))
     for s in raw:
         p = s["protocolSection"]
+        study_type = g(p, "designModule", "studyType")
+        if study_type == "EXPANDED_ACCESS": continue  # access programmes, not trials
         conds = g(p, "conditionsModule", "conditions", default=[])
         countries = sorted({l.get("country") for l in g(p, "contactsLocationsModule", "locations", default=[]) if l.get("country")})
         phases = g(p, "designModule", "phases", default=[])
@@ -91,8 +100,8 @@ def clean():
             "status": g(p, "statusModule", "overallStatus"),
             "why_stopped": g(p, "statusModule", "whyStopped"),
             "start_year": year(g(p, "statusModule", "startDateStruct", "date")),
-            "phase": phase_label(phases),
-            "study_type": g(p, "designModule", "studyType"),
+            "phase": phase_label(phases, study_type),
+            "study_type": study_type,
             "enrollment": g(p, "designModule", "enrollmentInfo", "count"),
             "sponsor": g(p, "sponsorCollaboratorsModule", "leadSponsor", "name"),
             "sponsor_type": sponsor_type(g(p, "sponsorCollaboratorsModule", "leadSponsor", "class")),
@@ -116,13 +125,13 @@ def clean():
           "missing_enrollment": int(df.enrollment.isna().sum()),
           "no_country_listed": int((df.n_countries == 0).sum()),
           "stopped_without_reason": int((df.stopped & df.why_stopped.isna()).sum())}
+    qa["reference_ids"] = len(idmap)
+    qa["trials_with_ctri_id"] = int(idmap[idmap.registry == "CTRI (India)"].nct_id.nunique())
+    qa["by_registry"] = idmap.registry.value_counts().to_dict()
+    return df, idmap, qa
+
+def save(df, idmap, qa):
     OUT.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(OUT, index=False)
-    idmap.to_csv(ROOT / "data/clean/id_map.csv", index=False)
-    qa["reference_ids"] = len(idmap); qa["trials_with_ctri_id"] = int(idmap[idmap.registry == "CTRI (India)"].nct_id.nunique())
-    qa["by_registry"] = idmap.registry.value_counts().to_dict()
-    (ROOT / "data/clean/qa.json").write_text(json.dumps(qa, indent=2))
-    return df, qa
-
-if __name__ == "__main__":
-    df, qa = clean(); print(qa)
+    idmap.to_csv(OUT.parent / "id_map.csv", index=False)
+    (OUT.parent / "qa.json").write_text(json.dumps(qa, indent=2))

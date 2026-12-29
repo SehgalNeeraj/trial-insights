@@ -9,8 +9,12 @@ FIELDS = ("NCTId|BriefTitle|OverallStatus|WhyStopped|Phase|EnrollmentCount|Start
           "LocationCountry|DesignAllocation|DesignMasking|StudyType|HasResults|StdAge|Sex|OrgStudyId|SecondaryId|SecondaryIdType|SecondaryIdDomain")
 COND = '"inflammatory bowel disease" OR "Crohn disease" OR "ulcerative colitis"'
 
+def check_complete(got, total):
+    if got != total:
+        raise RuntimeError(f"Fetched {got} of {total} trials. Partial data is not used.")
+
 def fetch():
-    studies, token = [], None
+    studies, token, total = [], None, None
     while True:
         q = {"query.cond": COND, "pageSize": 1000, "fields": FIELDS, "countTotal": "true"}
         if token: q["pageToken"] = token
@@ -18,10 +22,12 @@ def fetch():
         with urllib.request.urlopen(url, timeout=60) as r:
             page = json.load(r)
         studies += page["studies"]
-        print(f"fetched {len(studies)}/{page.get('totalCount')}", file=sys.stderr)
+        total = page.get("totalCount", total)  # the API sends the total with the first page only
+        print(f"fetched {len(studies)}/{total}", file=sys.stderr)
         token = page.get("nextPageToken")
         if not token: break
         time.sleep(0.3)
+    check_complete(len(studies), total)
     with urllib.request.urlopen("https://clinicaltrials.gov/api/v2/version", timeout=30) as r:
         version = json.load(r)
     OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -1,9 +1,9 @@
 {
-  "rows": 4126,
+  "rows": 4117,
   "dup_ids": 0,
-  "missing_start_year": 20,
-  "missing_enrollment": 28,
-  "no_country_listed": 436,
+  "missing_start_year": 11,
+  "missing_enrollment": 19,
+  "no_country_listed": 430,
   "stopped_without_reason": 51,
   "reference_ids": 5558,
   "trials_with_ctri_id": 4,
